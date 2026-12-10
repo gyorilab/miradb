@@ -108,6 +108,74 @@ docker compose exec db psql -U postgres -d mira_db -c \
 If counts or the landing page at `/explorer` still reflect the old data, an old 
 volume was reused - run `docker compose down -v` again before `up`.
 
+## Replace production with the dev stack
+
+A common situation is running the dev stack alongside the production stack for
+testing purposes. Assume the dev stack is running with the following command:
+```bash
+docker compose -p miradb-dev -f docker-compose.yml -f docker-compose.dev.yml up --build -d
+```
+
+To promote it, retag the `:dev` images as `:latest` and restart production from
+`docker-compose.yml` alone (do not run production with the added dev compose
+yml file, `docker-compose.dev.yml`, as it moves the ports to `8013`/`8014` and
+restricts `MCP_ALLOWED_HOSTS` to reject requests for `epimodels.io`).
+
+In the `docker/` directory:
+```bash
+# 0. Double check production's and dev's project names: the NAME column of
+# `docker compose ls`. The default is 'docker' (the directory name). If it is
+# anything else, e.g. miradb-mcp, add `-p <name>` to the `ps` in step 1 and
+# the `down` command in step 4. Start step 5 without `-p` so production moves
+# to the default name.
+docker compose ls
+
+# 1. Keep the current production images for rollback. Double check image tags
+# of currently running deployment with `docker compose ps` (optionally with
+# `-p <name>`) or `docker ps`. Use actual image tags if different from 'latest'.
+docker tag miradb.postgres:latest miradb.postgres:prev
+docker tag miradb.app:latest      miradb.app:prev
+docker tag miradb.mcp:latest      miradb.mcp:prev
+
+# 2. Stop the dev stack (edit the `-p` value as needed)
+docker compose -p miradb-dev -f docker-compose.yml -f docker-compose.dev.yml down -v
+
+# 3. Point the production tags at the dev builds
+docker tag miradb.postgres:dev miradb.postgres:latest
+docker tag miradb.app:dev      miradb.app:latest
+docker tag miradb.mcp:dev      miradb.mcp:latest
+
+# 4. Stop production and remove the old DB volume by adding the -v flag. Add `-p`
+# if needed.
+docker compose down -v
+
+# 5. Start production on the new images without rebuilding
+docker compose up -d --no-build
+
+# 6. Check the status and logs of the new deployment
+docker compose ps
+docker compose logs -f
+```
+
+The database contents come from the `miradb.postgres` image, so production now
+serves the dump baked into the dev db image. The `-v` in step 4 matters: without
+it the old data volume can be reused and the new dump is never loaded.
+
+To roll back, retag the `:prev` images as `:latest` and repeat steps 4 and 5:
+```bash
+docker tag miradb.postgres:prev miradb.postgres:latest
+docker tag miradb.app:prev      miradb.app:latest
+docker tag miradb.mcp:prev      miradb.mcp:latest
+
+docker compose down -v
+docker compose up -d --no-build
+```
+
+The rollback commands in one line:
+```bash
+docker tag miradb.postgres:prev miradb.postgres:latest && docker tag miradb.app:prev miradb.app:latest && docker tag miradb.mcp:prev miradb.mcp:latest && docker compose down -v && docker compose up -d --no-build
+```
+
 ## Files in this directory
 
 | File                      | Purpose                                                         |
@@ -115,4 +183,5 @@ volume was reused - run `docker compose down -v` again before `up`.
 | `Dockerfile.postgres`     | Postgres 17 + dump in `initdb.d`                                |
 | `Dockerfile`              | App and MCP image; entrypoints are set per service in Compose  |
 | `docker-compose.yml`      | `db`, `app`, and `mcp` on `miradb_net`                          |
+| `docker-compose.dev.yml`  | Dev override: `:dev` image tags and ports `8013`/`8014`         |
 | `test_build_db_docker.sh` | `docker build` for DB image + optional table-count verification |
