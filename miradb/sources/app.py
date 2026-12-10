@@ -1,5 +1,6 @@
 import click
 from flask import redirect
+from flask_compress import Compress
 from flask_openapi3 import Info, OpenAPI
 from .api import api_blueprint
 from .explorer_ui import explorer_blueprint
@@ -9,20 +10,11 @@ app = OpenAPI(
     info=Info(title="MIRA-DB API", version="0.1.0"),
     doc_prefix="/api/docs",
 )
+Compress(app)
 
 
 app.register_blueprint(explorer_blueprint)
 app.register_api(api_blueprint)
-
-
-@app.after_request
-def add_no_cache(response):
-    response.headers["Cache-Control"] = (
-        "no-store, no-cache, must-revalidate, max-age=0"
-    )
-    response.headers["Pragma"] = "no-cache"
-    response.headers["Expires"] = "0"
-    return response
 
 
 @app.route("/health")
