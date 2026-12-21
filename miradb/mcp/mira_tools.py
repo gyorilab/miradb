@@ -219,7 +219,10 @@ def stratify_model(
         tm,
         key=key,
         strata=strata,
-        structure=[tuple(pair) for pair in structure] if structure else None,
+        structure=(
+            [tuple(pair) for pair in structure]
+            if structure is not None else None
+        ),
         directed=directed,
         cartesian_control=cartesian_control,
         concepts_to_stratify=concepts_to_stratify,
