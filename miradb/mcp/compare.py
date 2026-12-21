@@ -8,7 +8,7 @@ ontological child of the other's (see ``miradb.mcp.refinement``).
 
 import logging
 import re
-import uuid
+import tempfile
 from pathlib import Path
 
 from mira.metamodel.comparison import (
@@ -24,9 +24,8 @@ from miradb.mcp.refinement import RefinementMode, get_refinement_func
 
 logger = logging.getLogger(__name__)
 
-IMAGE_DIR = Path(__file__).parent / "images"
 IMAGE_FORMATS = ("png", "svg")
-# Larger images are saved but not returned inline
+# PNGs larger than this are re-rendered as SVG instead
 MAX_INLINE_IMAGE_BYTES = 900_000
 DELTA_LEGEND = {
     "blue": "only in model 1",
@@ -220,26 +219,25 @@ def model_delta(
     return _with_warning(result, warning)
 
 
-def _image_path(stem: str, fmt: str) -> Path:
+def _safe_stem(stem: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", stem)
+
+
+def _render(draw, stem: str, fmt: str) -> tuple[bytes, str]:
+    """Call ``draw(path, fmt)`` into a temp dir and return (bytes, fmt).
+    A PNG that is too large to inline is redrawn as SVG."""
     if fmt not in IMAGE_FORMATS:
         raise ValueError(f"Unknown format {fmt!r}. Choose from "
                          f"{IMAGE_FORMATS}.")
-    IMAGE_DIR.mkdir(exist_ok=True)
-    stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", stem)
-    return IMAGE_DIR / f"{stem}_{uuid.uuid4().hex[:6]}.{fmt}"
-
-
-def image_result(path: Path, info: dict) -> tuple[bytes | None, dict]:
-    """Return the image bytes to inline (None if SVG or too large) and the
-    info dict with the saved path."""
-    info = {**info, "image_path": str(path)}
-    if path.suffix != ".png":
-        return None, info
-    data = path.read_bytes()
-    if len(data) > MAX_INLINE_IMAGE_BYTES:
-        info["note"] = "Image too large to show inline. Open image_path."
-        return None, info
-    return data, info
+    with tempfile.TemporaryDirectory(prefix="miradb_img_") as tmp:
+        path = Path(tmp) / f"{_safe_stem(stem)}.{fmt}"
+        draw(str(path), fmt)
+        data = path.read_bytes()
+        if fmt == "png" and len(data) > MAX_INLINE_IMAGE_BYTES:
+            path = path.with_suffix(".svg")
+            draw(str(path), "svg")
+            return path.read_bytes(), "svg"
+        return data, fmt
 
 
 def draw_model(
@@ -247,13 +245,16 @@ def draw_model(
     model_ref: str,
     use_display_name: bool = False,
     fmt: str = "png",
-) -> tuple[bytes | None, dict]:
+) -> tuple[bytes, str, dict]:
     """Render a model's graph (``TemplateModel.draw_graph``)."""
     ref = store.normalize_ref(model_ref)
-    path = _image_path(ref, fmt)
-    store.get(ref).draw_graph(str(path), use_display_name=use_display_name,
-                              format=fmt, args="-Gdpi=96")
-    return image_result(path, {"model_ref": ref})
+    model = store.get(ref)
+    data, fmt = _render(
+        lambda p, f: model.draw_graph(p, use_display_name=use_display_name,
+                                      format=f, args="-Gdpi=96"),
+        ref, fmt,
+    )
+    return data, fmt, {"model_ref": ref, "name": _safe_stem(ref)}
 
 
 def draw_model_delta(
@@ -263,7 +264,7 @@ def draw_model_delta(
     refinement: RefinementMode = "dkg",
     concepts_only: bool = False,
     fmt: str = "png",
-) -> tuple[bytes | None, dict]:
+) -> tuple[bytes, str, dict]:
     """Render the difference of two models (``TemplateModelDelta``)."""
     ref1, ref2 = (store.normalize_ref(model_ref_1),
                   store.normalize_ref(model_ref_2))
@@ -272,15 +273,19 @@ def draw_model_delta(
         store.get(ref1), store.get(ref2), refinement_function=func,
         tag1=ref1, tag2=ref2, concepts_only=concepts_only,
     )
-    path = _image_path(f"{ref1}_vs_{ref2}", fmt)
-    delta.draw_graph(str(path), format=fmt, args="-Gdpi=96")
+    stem = f"{ref1}_vs_{ref2}"
+    data, fmt = _render(
+        lambda p, f: delta.draw_graph(p, format=f, args="-Gdpi=96"),
+        stem, fmt,
+    )
     info = {
         "model_refs": [ref1, ref2],
+        "name": _safe_stem(stem),
         "refinement": mode,
         "legend": {**DELTA_LEGEND,
                    "blue": f"only in {ref1}", "green": f"only in {ref2}"},
     }
-    return image_result(path, _with_warning(info, warning))
+    return data, fmt, _with_warning(info, warning)
 
 
 def model_graph_json(store: ModelStore, model_ref: str) -> dict:

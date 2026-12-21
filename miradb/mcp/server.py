@@ -24,6 +24,7 @@ import anyio
 import click
 from mcp.server.fastmcp import FastMCP, Image
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import EmbeddedResource, TextResourceContents
 from pydantic import Field
 from starlette.datastructures import Headers
 from starlette.requests import Request
@@ -354,12 +355,23 @@ Refinement = Annotated[
 ]
 ImageFormat = Annotated[
     Literal["png", "svg"],
-    Field(description="png is shown inline, svg is only saved to disk."),
+    Field(description="png is returned as an image (redrawn as svg if too "
+                      "large); svg is returned as image/svg+xml text."),
 ]
 
 
-def _image_response(data: bytes | None, info: dict):
-    return [Image(data=data, format="png"), info] if data else info
+def _image_response(data: bytes, fmt: str, info: dict):
+    if fmt == "png":
+        return [Image(data=data, format="png"), info]
+    svg = EmbeddedResource(
+        type="resource",
+        resource=TextResourceContents(
+            uri=f"miradb://images/{info['name']}.svg",
+            mimeType="image/svg+xml",
+            text=data.decode("utf-8"),
+        ),
+    )
+    return [svg, {**info, "format": "svg"}]
 
 
 @mcp.tool()
@@ -422,10 +434,11 @@ async def mira_draw_model_delta(
 ):
     """Draw the difference of two models as a graph: blue = only in model 1,
     green = only in model 2, orange = in both. Red edges link equal or
-    refined elements. Also saved to disk (image_path)."""
-    data, info = await _run(compare.draw_model_delta, store, model_ref_1,
-                            model_ref_2, refinement, concepts_only, format)
-    return _image_response(data, info)
+    refined elements."""
+    data, fmt, info = await _run(compare.draw_model_delta, store,
+                                 model_ref_1, model_ref_2, refinement,
+                                 concepts_only, format)
+    return _image_response(data, fmt, info)
 
 
 @mcp.tool()
@@ -434,11 +447,10 @@ async def mira_draw_model(
     use_display_name: bool = False,
     format: ImageFormat = "png",
 ):
-    """Draw a model's states and transitions as a graph. Also saved to disk
-    (image_path)."""
-    data, info = await _run(compare.draw_model, store, model_ref,
-                            use_display_name, format)
-    return _image_response(data, info)
+    """Draw a model's states and transitions as a graph."""
+    data, fmt, info = await _run(compare.draw_model, store, model_ref,
+                                 use_display_name, format)
+    return _image_response(data, fmt, info)
 
 
 # ---------------------------------------------------------------------------
