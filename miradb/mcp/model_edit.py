@@ -593,8 +593,20 @@ def update_transition(
         changed["display_name"] = display_name
     if rate_law:
         changed["previous_rate_law"] = str(template.rate_law)
-        template.rate_law = parse_expression(rate_law, tm)
+        before = (template.type,
+                  [c.name for c in template.get_controllers()])
+        # Also rebuilds the transition's type and controllers from the new
+        # rate law; may replace the template object.
+        tm.set_template_rate_law(index, parse_expression(rate_law, tm))
+        template = tm.templates[index]
         changed["rate_law"] = str(template.rate_law)
+        after = (template.type,
+                 [c.name for c in template.get_controllers()])
+        if after != before:
+            changed["structure"] = {
+                "previous_type": before[0], "type": after[0],
+                "previous_controllers": before[1], "controllers": after[1],
+            }
         with_value, without_value = _define_rate_law_symbols(
             tm, template.rate_law, parameters
         )
