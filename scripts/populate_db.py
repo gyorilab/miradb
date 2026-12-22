@@ -134,14 +134,19 @@ def ingest_extraction_method(
             )
 
             # Determine extracted_info_path per method
-            extracted_info_path = intermediates["ode"]["extraction_file"]
-            # Store absolute paths from the machine that ran the extraction
-            # relative to the paper folder
-            extraction_file = Path(extracted_info_path)
-            if extraction_file.is_absolute() and pmid in extraction_file.parts:
-                extracted_info_path = str(Path(
-                    *extraction_file.parts[extraction_file.parts.index(pmid):]
-                ).parent)
+            # Determine extracted_info_path per method. Intermediates written
+            # before extraction_file was saved don't have the key.
+            extracted_info_path = intermediates["ode"].get("extraction_file")
+            if extracted_info_path:
+                # Store absolute paths from the machine that ran the extraction
+                # relative to the paper folder
+                extraction_file = Path(extracted_info_path)
+                if extraction_file.is_absolute() and pmid in extraction_file.parts:
+                    extracted_info_path = str(Path(
+                        *extraction_file.parts[extraction_file.parts.index(pmid):]
+                    ).parent)
+            else:
+                extracted_info_path = f"{pmid}/tm/{method_folder}"
 
             if method == "marker":
                 extracted_info_path = f"{base.stem}/{method}"

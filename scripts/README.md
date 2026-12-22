@@ -100,7 +100,8 @@ Install [Mountpoint for Amazon S3](https://github.com/awslabs/mountpoint-s3).
 On Amazon Linux (use `arm64` in place of `x86_64` on Graviton):
 
 ```bash
-sudo yum install -y https://s3.amazonaws.com/mountpoint-s3-release/latest/x86_64/mount-s3.rpm
+wget https://s3.amazonaws.com/mountpoint-s3-release/latest/x86_64/mount-s3.deb
+sudo apt-get install -y ./mount-s3.deb
 ```
 
 Create the mount folder:
@@ -118,7 +119,7 @@ mount-s3 <bucket> /mnt/mira --prefix mira/ --read-only --metadata-ttl 300
 Load the database:
 
 ```bash
-python scripts/populate_db.py --path /mnt/mira/paper_extraction --folder-alias xml_text=xml_extraction
+python scripts/populate_db.py --path /mnt/mira/ --folder-alias xml_text=xml_extraction
 ```
 
 `--metadata-ttl 300` caches folder listings for 5 minutes, which speeds up the
