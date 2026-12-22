@@ -75,13 +75,13 @@ commands below keep the same `<pmid>/…` layout in the bucket.
 Start with a dry run, which lists what would be uploaded:
 
 ```bash
-aws s3 sync ~/.data/mira/paper_extraction s3://<bucket>/mira/paper_extraction --exclude "*" --include "*/tm/*/*.json" --include "*/P*/*.nxml" --dryrun
+aws s3 sync ~/.data/mira/paper_extraction s3://<bucket>/mira/ --exclude "*" --include "*/tm/*/*.json" --include "*/P*/*.nxml" --dryrun
 ```
 
 Then run the same command without `--dryrun`:
 
 ```bash
-aws s3 sync ~/.data/mira/paper_extraction s3://<bucket>/mira/paper_extraction --exclude "*" --include "*/tm/*/*.json" --include "*/P*/*.nxml"
+aws s3 sync ~/.data/mira/paper_extraction s3://<bucket>/mira/ --exclude "*" --include "*/tm/*/*.json" --include "*/P*/*.nxml"
 ```
 
 `sync` uploads only new or changed files, so re-run it after each extraction
@@ -131,7 +131,7 @@ Mountpoint runs only on Linux. On macOS, or to keep a local copy, download
 the files:
 
 ```bash
-aws s3 sync s3://<bucket>/mira/paper_extraction ~/mira_s3/paper_extraction
+aws s3 sync s3://<bucket>/mira/ ~/mira_s3/paper_extraction
 ```
 
 Then load from the copy:
