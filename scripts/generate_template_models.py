@@ -12,7 +12,7 @@ from datetime import datetime
 
 from mira.openai_utility import OpenAIClient
 from mira.sources.sympy_ode.paper_extraction import \
-    get_template_model_from_pmid, get_pmid_pmc_download_mapping
+    get_template_model_from_pmid
 from mira.modeling import Model
 from mira.modeling.ode import OdeModel
 
@@ -55,8 +55,8 @@ def result_to_intermediates(result):
     }
 
 
-def save_with_intermediates(template_model, result, scenarios, pmid,
-                            folder_name):
+def save_with_intermediates(template_model, result, annotation_result, 
+                            scenarios, pmid, folder_name):
     """Save the intermediate extraction results, the final model and the
     extracted scenarios.
 
@@ -66,6 +66,8 @@ def save_with_intermediates(template_model, result, scenarios, pmid,
         The extracted template model.
     result :
         The mira PipelineResult from get_template_model_from_pmid.
+    annotation_result :
+        The mira AnnotationResult from get_template_model_from_pmid.
     scenarios :
         The list of mira Scenarios from get_template_model_from_pmid. Saved
         even when empty, so a paper with no parameter tables can be told
@@ -79,6 +81,11 @@ def save_with_intermediates(template_model, result, scenarios, pmid,
     out_dir = paper_base / "tm" / folder_name
     out_dir.mkdir(parents=True, exist_ok=True)
     intermediates = {"ode": result_to_intermediates(result)}
+    if annotation_result is not None and annotation_result.status != "failed":
+        intermediates["annotations"] = {
+            "provenance": annotation_result.provenance,
+            "medline_indexed": annotation_result.medline_indexed,
+        }
     with open(out_dir / f"{pmid}_intermediates.json", 'w') as f:
         json.dump(intermediates, f, indent=2)
     with open(out_dir / f"{pmid}.json", 'w') as f:
@@ -115,8 +122,6 @@ def main():
     progress_file = output_directory / "extraction_progress_v2.csv"
     logger.info(f"Saving progress to {progress_file}")
 
-    pmid_to_download_mapping = get_pmid_pmc_download_mapping()
-
     processed_pmids = set()
     if progress_file.exists():
         progress_df = pd.read_csv(progress_file, header=None,
@@ -134,11 +139,9 @@ def main():
             continue
         try:
             logger.info(f"#{idx} - Processing PMID {pmid}...")
-            tm, result, scenarios = get_template_model_from_pmid(
+            tm, result, annotation_result, scenarios = get_template_model_from_pmid(
                 pmid=pmid, ode_extraction_method=extraction_method,
-                extractor=extractor,
-                pmid_to_download_mapping=pmid_to_download_mapping,
-                client=client)
+                extractor=extractor, client=client)
     
             if tm is None:
                 logger.warning(f"PMID {pmid} - No template model extracted.")
@@ -150,7 +153,7 @@ def main():
             
             # Create OdeModel only for validation, then release
             om = OdeModel(Model(tm), initialized=True)
-            save_with_intermediates(tm, result, scenarios, pmid, folder_name)
+            save_with_intermediates(tm, result, annotation_result, scenarios, pmid, folder_name)
             logger.info(f"PMID {pmid} - Saved {len(scenarios)} scenario(s).")
             # Explicitly cleanup. Memory usage gets high if there are many papers.
             del om, tm, scenarios
